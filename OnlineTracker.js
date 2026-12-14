@@ -36,9 +36,9 @@ const diagnostics = {
 function getTrackedIds() {
   return new Set(
     String(settings.userIds || "")
-      .split(/[\\s,;]+/)
+      .split(/[\s,;]+/)
       .map((id) => id.trim())
-      .filter((id) => /^\\d{17,20}$/.test(id))
+      .filter((id) => /^\d{17,20}$/.test(id))
   );
 }
 
@@ -140,7 +140,7 @@ function onPresenceUpdate(payload) {
     if (payload.guild_id != null) return;
 
     const id = String(payload.user.id || "");
-    if (!/^\\d{17,20}$/.test(id)) return;
+    if (!/^\d{17,20}$/.test(id)) return;
     setStatus(id, payload.status, payload.user);
   } catch (error) {
     phoenix.log.error("[Online Tracker] Presence handler failed:", error);
@@ -160,7 +160,7 @@ function onReadySupplemental(payload) {
     for (const presence of friends) {
       if (!presence || !presence.user_id) continue;
       const id = String(presence.user_id);
-      if (!/^\\d{17,20}$/.test(id)) continue;
+      if (!/^\d{17,20}$/.test(id)) continue;
       setStatus(id, presence.status, null);
     }
   } catch (error) {
@@ -223,7 +223,7 @@ phoenix.commands.register({
       "Duplicate active updates suppressed: " + diagnostics.duplicateTransitionsSuppressed,
       "Last presence event: " + diagnostics.lastPresenceAt,
       "Last readySupplemental event: " + diagnostics.lastReadySupplementalAt,
-    ].join("\\n");
+    ].join("\n");
 
     replyPrivately(ctx, message);
   },
