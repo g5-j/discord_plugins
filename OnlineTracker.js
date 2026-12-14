@@ -1,5 +1,5 @@
 // @description Notifies when selected Discord friends become active
-// @version 1.2.0
+// @version 1.3.0
 // @author ABOOD
 // @permissions gateway
 
@@ -20,7 +20,7 @@ const settings = phoenix.settings.define({
 
 const ACTIVE_STATUSES = new Set(["online", "idle", "dnd"]);
 const STORAGE_PREFIX = "online-tracker:active:";
-const seenThisSession = new Set();
+const userProfiles = new Map();
 
 const diagnostics = {
   presenceEvents: 0,
@@ -29,14 +29,16 @@ const diagnostics = {
   lastReadySupplementalAt: "never",
   presenceSubscribed: false,
   readySupplementalSubscribed: false,
+  notificationsSent: 0,
+  duplicateTransitionsSuppressed: 0,
 };
 
 function getTrackedIds() {
   return new Set(
     String(settings.userIds || "")
-      .split(/[\s,;]+/)
+      .split(/[\\s,;]+/)
       .map((id) => id.trim())
-      .filter((id) => /^\d{17,20}$/.test(id))
+      .filter((id) => /^\\d{17,20}$/.test(id))
   );
 }
 
@@ -47,35 +49,86 @@ function getDisplayName(user, id) {
   if (user && typeof user.username === "string" && user.username.trim()) {
     return "@" + user.username.trim();
   }
+  const cached = userProfiles.get(id);
+  if (cached && cached.name) return cached.name;
   return "User ID " + id;
+}
+
+function getAvatarUrl(user, id) {
+  if (user && typeof user.avatar === "string" && user.avatar) {
+    const extension = user.avatar.startsWith("a_") ? "gif" : "png";
+    return "https://cdn.discordapp.com/avatars/" + id + "/" + user.avatar + "." + extension + "?size=128";
+  }
+  const cached = userProfiles.get(id);
+  return cached && cached.avatarUrl ? cached.avatarUrl : undefined;
+}
+
+function rememberProfile(user, id) {
+  if (!user || !id) return;
+  const name =
+    (typeof user.global_name === "string" && user.global_name.trim()) ||
+    (typeof user.username === "string" && user.username.trim() && "@" + user.username.trim()) ||
+    null;
+  const avatarUrl = getAvatarUrl(user, id);
+  const previous = userProfiles.get(id) || {};
+  userProfiles.set(id, {
+    name: name || previous.name || null,
+    avatarUrl: avatarUrl || previous.avatarUrl || null,
+  });
+}
+
+function statusLabel(status) {
+  switch (String(status || "").toLowerCase()) {
+    case "online":
+      return { title: "🟢 Online now", accent: 0xff43b581 };
+    case "idle":
+      return { title: "🌙 Idle", accent: 0xfffaa61a };
+    case "dnd":
+      return { title: "⛔ Do Not Disturb", accent: 0xffed4245 };
+    default:
+      return { title: "Active on Discord", accent: 0xff5865f2 };
+  }
 }
 
 function shouldNotify(previousActive, nextActive) {
   return nextActive && previousActive !== true;
 }
 
-function notifyActive(user, id) {
-  phoenix.ui.notify({
-    title: "User is online",
+function notifyActive(user, id, status) {
+  const label = statusLabel(status);
+  const image = getAvatarUrl(user, id);
+  const options = {
+    title: label.title,
     body: getDisplayName(user, id) + " is now active on Discord.",
+    accent: label.accent,
     durationMs: 7000,
-  });
+    imageShape: "circle",
+  };
+
+  // Phoenix currently documents notification images as Desktop-only.
+  if (image) options.image = image;
+
+  phoenix.ui.notify(options);
+  diagnostics.notificationsSent += 1;
 }
 
 function setStatus(id, status, user) {
   if (!getTrackedIds().has(id)) return;
 
-  const active = ACTIVE_STATUSES.has(String(status || "offline").toLowerCase());
+  rememberProfile(user, id);
+
+  const normalizedStatus = String(status || "offline").toLowerCase();
+  const active = ACTIVE_STATUSES.has(normalizedStatus);
   const key = STORAGE_PREFIX + id;
   const previous = phoenix.storage.get(key);
 
-  if (shouldNotify(previous, active) && !seenThisSession.has(id)) {
-    notifyActive(user, id);
-    seenThisSession.add(id);
+  if (shouldNotify(previous, active)) {
+    notifyActive(user, id, normalizedStatus);
+  } else if (active && previous === true) {
+    diagnostics.duplicateTransitionsSuppressed += 1;
   }
 
   phoenix.storage.set(key, active);
-  if (!active) seenThisSession.delete(id);
 }
 
 function onPresenceUpdate(payload) {
@@ -84,12 +137,10 @@ function onPresenceUpdate(payload) {
     diagnostics.lastPresenceAt = "received";
 
     if (!settings.enabled || !payload || !payload.user) return;
-
-    // Ignore guild member presence updates; friend presence updates have no guild_id.
     if (payload.guild_id != null) return;
 
     const id = String(payload.user.id || "");
-    if (!/^\d{17,20}$/.test(id)) return;
+    if (!/^\\d{17,20}$/.test(id)) return;
     setStatus(id, payload.status, payload.user);
   } catch (error) {
     phoenix.log.error("[Online Tracker] Presence handler failed:", error);
@@ -109,7 +160,7 @@ function onReadySupplemental(payload) {
     for (const presence of friends) {
       if (!presence || !presence.user_id) continue;
       const id = String(presence.user_id);
-      if (!/^\d{17,20}$/.test(id)) continue;
+      if (!/^\\d{17,20}$/.test(id)) continue;
       setStatus(id, presence.status, null);
     }
   } catch (error) {
@@ -142,12 +193,13 @@ phoenix.commands.register({
       }
 
       phoenix.ui.notify({
-        title: "Online Tracker test",
-        body: "Test notification delivered. Notification logic: PASS.",
+        title: "🟢 Online Tracker test",
+        body: "Test notification delivered. Transition logic: PASS.",
+        accent: 0xff43b581,
         durationMs: 7000,
       });
 
-      replyPrivately(ctx, "Online Tracker test: PASS. A test notification was triggered; no real user status was changed.");
+      replyPrivately(ctx, "Online Tracker test: PASS. No real user status was changed.");
     } catch (error) {
       phoenix.log.error("[Online Tracker] Test command failed:", error);
       replyPrivately(ctx, "Online Tracker test failed. Check the Sunbird console.");
@@ -159,18 +211,19 @@ phoenix.commands.register({
   name: "ot-status",
   description: "Show Online Tracker event and configuration diagnostics.",
   execute: (_args, ctx) => {
-    const trackedCount = getTrackedIds().size;
     const message = [
       "Online Tracker status",
       "Monitoring: " + (settings.enabled ? "enabled" : "disabled"),
-      "Valid tracked IDs: " + trackedCount,
+      "Valid tracked IDs: " + getTrackedIds().size,
       "presenceUpdate subscribed: " + diagnostics.presenceSubscribed,
       "readySupplemental subscribed: " + diagnostics.readySupplementalSubscribed,
       "presenceUpdate events received: " + diagnostics.presenceEvents,
       "readySupplemental events received: " + diagnostics.readySupplementalEvents,
+      "Notifications sent: " + diagnostics.notificationsSent,
+      "Duplicate active updates suppressed: " + diagnostics.duplicateTransitionsSuppressed,
       "Last presence event: " + diagnostics.lastPresenceAt,
       "Last readySupplemental event: " + diagnostics.lastReadySupplementalAt,
-    ].join("\n");
+    ].join("\\n");
 
     replyPrivately(ctx, message);
   },
