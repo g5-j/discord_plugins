@@ -25,11 +25,11 @@ In Discord, open **Settings → Sunbird → Plugins → + URL** and paste:
 ## Commands
 
 - `/ot-test` sends a clearly labeled test notification and checks the active-state transition logic. It does not change or pretend to report any real user's status.
-- `/ot-status` reports monitoring configuration, gateway subscriptions, received events, notifications sent, and duplicate updates suppressed.
+- `/ot-status` reports monitoring configuration, gateway subscriptions, total and tracked-user presence events, guild-scoped events, notifications sent, and duplicate updates suppressed.
 
 ## Behavior and limits
 
-- Subscribes to Sunbird's `presenceUpdate` event for friend presence changes.
+- Subscribes to Sunbird's `presenceUpdate` event and filters by the configured user ID list. Presence payloads are accepted even when they contain `guild_id`; that field does not cause a tracked user's update to be discarded.
 - Reads initial friend statuses from `readySupplemental`.
 - Notifies on a transition from an inactive/unknown state to `online`, `idle`, or `dnd`.
 - Stores each user's last active state locally. Repeated active updates do not create repeated notifications; an inactive update resets the state for the next active transition.

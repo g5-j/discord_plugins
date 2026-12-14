@@ -29,6 +29,9 @@ jobs:
           grep -q 'options.image = image' OnlineTracker.js
           grep -q 'name: "ot-test"' OnlineTracker.js
           grep -q 'name: "ot-status"' OnlineTracker.js
+          grep -q 'Tracked-user presence events processed' OnlineTracker.js
+          grep -q 'Events containing guild_id' OnlineTracker.js
+          ! grep -q 'if (payload.guild_id != null) return' OnlineTracker.js
           grep -q 'Duplicate active updates suppressed' OnlineTracker.js
           grep -q 'phoenix.commands.register' OnlineTracker.js
           grep -q 'ctx.reply' OnlineTracker.js

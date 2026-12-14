@@ -1,5 +1,5 @@
 // @description Notifies when selected Discord friends become active
-// @version 1.3.0
+// @version 1.3.1
 // @author ABOOD
 // @permissions gateway
 
@@ -24,6 +24,9 @@ const userProfiles = new Map();
 
 const diagnostics = {
   presenceEvents: 0,
+  trackedPresenceEvents: 0,
+  untrackedPresenceEvents: 0,
+  guildPresenceEvents: 0,
   readySupplementalEvents: 0,
   lastPresenceAt: "never",
   lastReadySupplementalAt: "never",
@@ -137,10 +140,19 @@ function onPresenceUpdate(payload) {
     diagnostics.lastPresenceAt = "received";
 
     if (!settings.enabled || !payload || !payload.user) return;
-    if (payload.guild_id != null) return;
 
     const id = String(payload.user.id || "");
     if (!/^\d{17,20}$/.test(id)) return;
+
+    // guild_id can be present on valid presence updates. Filter by tracked ID,
+    // not by the presence payload's guild context.
+    if (payload.guild_id != null) diagnostics.guildPresenceEvents += 1;
+    if (!getTrackedIds().has(id)) {
+      diagnostics.untrackedPresenceEvents += 1;
+      return;
+    }
+
+    diagnostics.trackedPresenceEvents += 1;
     setStatus(id, payload.status, payload.user);
   } catch (error) {
     phoenix.log.error("[Online Tracker] Presence handler failed:", error);
@@ -218,6 +230,9 @@ phoenix.commands.register({
       "presenceUpdate subscribed: " + diagnostics.presenceSubscribed,
       "readySupplemental subscribed: " + diagnostics.readySupplementalSubscribed,
       "presenceUpdate events received: " + diagnostics.presenceEvents,
+      "Tracked-user presence events processed: " + diagnostics.trackedPresenceEvents,
+      "Untracked-user presence events ignored: " + diagnostics.untrackedPresenceEvents,
+      "Events containing guild_id: " + diagnostics.guildPresenceEvents,
       "readySupplemental events received: " + diagnostics.readySupplementalEvents,
       "Notifications sent: " + diagnostics.notificationsSent,
       "Duplicate active updates suppressed: " + diagnostics.duplicateTransitionsSuppressed,
