@@ -1,5 +1,5 @@
-// @description Notifies when selected Discord users become active
-// @version 1.0.0
+// @description Notifies when selected Discord friends become active
+// @version 1.1.0
 // @author ABOOD
 // @permissions gateway
 
@@ -7,7 +7,7 @@ const settings = phoenix.settings.define({
   enabled: {
     type: "switch",
     title: "Enable monitoring",
-    description: "Watch the selected user IDs while Discord is open.",
+    description: "Watch selected friend IDs while Discord is open.",
     default: true,
   },
   userIds: {
@@ -23,23 +23,15 @@ const STORAGE_PREFIX = "online-tracker:active:";
 const seenThisSession = new Set();
 
 function getTrackedIds() {
-  return String(settings.userIds || "")
-    .split(/[\s,;]+/)
-    .map((id) => id.trim())
-    .filter((id) => /^\d{17,20}$/.test(id));
-}
-
-function getUserId(payload) {
-  const raw = payload && (
-    (payload.user && payload.user.id) ||
-    payload.user_id ||
-    payload.id
+  return new Set(
+    String(settings.userIds || "")
+      .split(/[\s,;]+/)
+      .map((id) => id.trim())
+      .filter((id) => /^\d{17,20}$/.test(id))
   );
-  return typeof raw === "string" && /^\d{17,20}$/.test(raw) ? raw : null;
 }
 
-function getDisplayName(payload, id) {
-  const user = payload && payload.user;
+function getDisplayName(user, id) {
   if (user && typeof user.global_name === "string" && user.global_name.trim()) {
     return user.global_name.trim();
   }
@@ -49,51 +41,72 @@ function getDisplayName(payload, id) {
   return "User ID " + id;
 }
 
-function notifyOnline(payload, id) {
-  const name = getDisplayName(payload, id);
-  phoenix.ui.notify({
-    title: "User is online",
-    body: name + " is now active on Discord.",
-    durationMs: 7000,
-  });
+function setStatus(id, status, user) {
+  if (!getTrackedIds().has(id)) return;
+
+  const active = ACTIVE_STATUSES.has(String(status || "offline").toLowerCase());
+  const key = STORAGE_PREFIX + id;
+  const previous = phoenix.storage.get(key);
+
+  if (active && previous !== true && !seenThisSession.has(id)) {
+    phoenix.ui.notify({
+      title: "User is online",
+      body: getDisplayName(user, id) + " is now active on Discord.",
+      durationMs: 7000,
+    });
+    seenThisSession.add(id);
+  }
+
+  phoenix.storage.set(key, active);
+  if (!active) seenThisSession.delete(id);
 }
 
 function onPresenceUpdate(payload) {
   try {
-    if (!settings.enabled) return;
+    if (!settings.enabled || !payload || !payload.user) return;
 
-    const id = getUserId(payload);
-    if (!id || !getTrackedIds().includes(id)) return;
+    // Ignore guild member presence updates; friend presence updates have no guild_id.
+    if (payload.guild_id != null) return;
 
-    const status = payload && typeof payload.status === "string"
-      ? payload.status.toLowerCase()
-      : "offline";
-    const active = ACTIVE_STATUSES.has(status);
-    const key = STORAGE_PREFIX + id;
-    const previous = phoenix.storage.get(key);
-
-    if (active && previous !== true && !seenThisSession.has(id)) {
-      notifyOnline(payload, id);
-      seenThisSession.add(id);
-    }
-
-    phoenix.storage.set(key, active);
-    if (!active) seenThisSession.delete(id);
+    const id = String(payload.user.id || "");
+    if (!/^\d{17,20}$/.test(id)) return;
+    setStatus(id, payload.status, payload.user);
   } catch (error) {
     phoenix.log.error("[Online Tracker] Presence handler failed:", error);
   }
 }
 
-try {
-  const presenceUpdate = phoenix.gateway["PRESENCE_UPDATE"];
-  if (!presenceUpdate) {
-    phoenix.log.warn(
-      "[Online Tracker] PRESENCE_UPDATE is not available in this Discord build."
-    );
-  } else {
-    phoenix.on(presenceUpdate, onPresenceUpdate);
-    phoenix.log.info("[Online Tracker] Monitoring is ready.");
+function onReadySupplemental(payload) {
+  try {
+    if (!settings.enabled || !payload || !payload.merged_presences) return;
+
+    const friends = payload.merged_presences.friends;
+    if (!Array.isArray(friends)) return;
+
+    for (const presence of friends) {
+      if (!presence || !presence.user_id) continue;
+      const id = String(presence.user_id);
+      if (!/^\d{17,20}$/.test(id)) continue;
+      setStatus(id, presence.status, null);
+    }
+  } catch (error) {
+    phoenix.log.error("[Online Tracker] Initial friend presence failed:", error);
   }
-} catch (error) {
-  phoenix.log.error("[Online Tracker] Could not subscribe to presence updates:", error);
+}
+
+const presenceUpdate = phoenix.gateway.presenceUpdate;
+const readySupplemental = phoenix.gateway.readySupplemental;
+
+if (presenceUpdate) {
+  phoenix.on(presenceUpdate, onPresenceUpdate);
+  phoenix.log.info("[Online Tracker] Subscribed to presenceUpdate.");
+} else {
+  phoenix.log.warn("[Online Tracker] presenceUpdate is unavailable in this build.");
+}
+
+if (readySupplemental) {
+  phoenix.on(readySupplemental, onReadySupplemental);
+  phoenix.log.info("[Online Tracker] Subscribed to readySupplemental.");
+} else {
+  phoenix.log.warn("[Online Tracker] readySupplemental is unavailable; initial friend states will be skipped.");
 }
