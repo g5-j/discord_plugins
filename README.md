@@ -15,6 +15,11 @@ In Discord, open **Settings → Sunbird → Plugins → + URL** and paste:
 3. Enter one or more Discord User IDs in **User IDs**, separated by commas or spaces.
 4. Save the setting.
 
+## Commands
+
+- `/ot-test` sends a clearly labeled test notification and checks the active-state transition logic. It does not change or pretend to report any real user's status.
+- `/ot-status` privately reports whether monitoring is enabled, how many valid IDs are configured, whether both gateway events were subscribed to, and how many events have reached the plugin.
+
 ## Behavior and limits
 
 - Subscribes to Sunbird's `presenceUpdate` event for friend presence changes.
