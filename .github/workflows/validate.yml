@@ -20,9 +20,13 @@ jobs:
           node-version: "22"
       - name: Check JavaScript syntax
         run: node --check OnlineTracker.js
-      - name: Check plugin metadata and required APIs
+      - name: Check plugin metadata, APIs, and commands
         run: |
           grep -q '^// @permissions gateway$' OnlineTracker.js
           grep -q 'phoenix.gateway.presenceUpdate' OnlineTracker.js
           grep -q 'phoenix.gateway.readySupplemental' OnlineTracker.js
           grep -q 'phoenix.ui.notify' OnlineTracker.js
+          grep -q 'name: "ot-test"' OnlineTracker.js
+          grep -q 'name: "ot-status"' OnlineTracker.js
+          grep -q 'phoenix.commands.register' OnlineTracker.js
+          grep -q 'ctx.reply' OnlineTracker.js
