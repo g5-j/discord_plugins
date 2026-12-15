@@ -12,7 +12,6 @@ let nodeCount = 0;
 let profileResponses = 0;
 let lastProfileResponse = null;
 let recentNodes = [];
-let recentEvents = [];
 
 function log(...args) {
   phoenix.log.info(PREFIX, ...args);
@@ -93,22 +92,6 @@ const onNodeRemover = phoenix.ui.onNode({ prefix: "" }, info => {
   }
 });
 
-const onEventRemover = phoenix.ui.onEvent("*", ev => {
-  const record = {
-    event: ev.event,
-    node: ev.node,
-    accessibilityId: ev.accessibilityId,
-    payloadKeys: ev.payload && typeof ev.payload === "object"
-      ? Object.keys(ev.payload).slice(0, 20)
-      : [],
-    messageId: ev.messageId || null
-  };
-  remember(recentEvents, record, MAX_EVENTS);
-  if (/profile|banner|user|avatar|theme/i.test(String(ev.accessibilityId || ""))) {
-    log("Relevant UI event:", safeString(record, 500));
-  }
-});
-
 const responseRemover = phoenix.discord.onResponse(
   { pathIncludes: "/profile" },
   response => {
@@ -173,8 +156,7 @@ phoenix.commands.register({
         /profile|banner|user|avatar|theme/i.test(
           String(item.accessibilityId || "") + " " + String(item.kind || "")
         )
-      ).slice(-25),
-      recentUiEvents: recentEvents.slice(-20)
+      ).slice(-25)
     };
     log("Diagnostic status:", safeString(summary, 7000));
     return "Diagnostic status written to Sunbird logs. No profile data was modified.";
